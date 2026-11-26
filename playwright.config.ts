@@ -4,6 +4,16 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   testDir: './tests',
   projects: [
+    {
+      name: 'Users Page Tests',
+      testMatch: '**/users.page.spec.ts',
+      use: { headless: true },
+    },
+    {
+      name: 'Mailbox Tests',
+      testMatch: '**/mailtm.inbox.spec.ts',
+      use: { headless: true },
+    },
     { name: 'Full Smoke Test', testMatch: '**/Full Smoke Test.spec.ts', timeout: 240_000 },
     {
       name: 'Individual Tests',

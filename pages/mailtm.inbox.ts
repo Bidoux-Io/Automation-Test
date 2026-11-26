@@ -13,16 +13,36 @@ export class MailTmInbox {
 
   constructor(private readonly page: Page) {}
 
-  private async request(operation: string, send: () => Promise<APIResponse>): Promise<APIResponse> {
+  private verificationTimeout(): Error {
+    return new Error(`The ${provider} verification email did not arrive for ${this.address} within 3 minutes.`);
+  }
+
+  private async request(
+    operation: string,
+    send: (timeout: number) => Promise<APIResponse>,
+    deadline = Infinity,
+  ): Promise<APIResponse> {
     const attempts = 3;
     for (let attempt = 0; attempt < attempts; attempt++) {
+      if (Date.now() >= deadline) {
+        throw this.verificationTimeout();
+      }
       let failure: string;
+      let retryDelay = 1_000 * 2 ** attempt;
       try {
-        const response = await send();
+        const response = await send(Math.max(1, Math.min(10_000, deadline - Date.now())));
         if (response.ok()) {
           return response;
         }
         const status = response.status();
+        if (status === 429) {
+          const retryAfter = response.headers()['retry-after'];
+          const seconds = retryAfter ? Number(retryAfter) : NaN;
+          const retryAt = retryAfter ? Date.parse(retryAfter) : NaN;
+          retryDelay = Number.isFinite(seconds) && seconds >= 0
+            ? seconds * 1_000
+            : Number.isFinite(retryAt) ? Math.max(0, retryAt - Date.now()) : 60_000;
+        }
         const body = await response.text();
         await response.dispose();
         failure = `HTTP ${status}${body ? `: ${body}` : ''}`;
@@ -30,15 +50,21 @@ export class MailTmInbox {
           throw new Error(`${operation} failed at ${apiUrl}: ${failure}`);
         }
       } catch (error) {
+        if (this.page.isClosed()) {
+          throw new Error(`${operation} stopped because the browser page was closed.`, { cause: error });
+        }
         if (error instanceof Error && error.message.startsWith(`${operation} failed at`)) {
           throw error;
         }
         failure = error instanceof Error ? error.message : String(error);
       }
+      if (Date.now() >= deadline) {
+        throw this.verificationTimeout();
+      }
       if (attempt === attempts - 1) {
         throw new Error(`${operation} failed at ${apiUrl} after ${attempts} attempts: ${failure}`);
       }
-      await delay(1_000 * 2 ** attempt);
+      await delay(Math.min(retryDelay, deadline - Date.now()));
     }
     throw new Error(`${operation} failed at ${apiUrl}`);
   }
@@ -85,10 +111,10 @@ export class MailTmInbox {
     return this.address;
   }
 
-  private async verificationEmail(): Promise<string[] | undefined> {
+  private async verificationEmail(deadline: number): Promise<string[] | undefined> {
     if (provider === 'tempmail.lol') {
-      const response = await this.request('Mailbox inbox lookup', () =>
-        this.page.request.get(`${apiUrl}/inbox`, { params: { token: this.token }, timeout: 10_000 }));
+      const response = await this.request('Mailbox inbox lookup', (timeout) =>
+        this.page.request.get(`${apiUrl}/inbox`, { params: { token: this.token }, timeout }), deadline);
       const inbox = await response.json() as {
         expired: boolean;
         emails: { subject: string; html?: string | string[]; body?: string }[];
@@ -104,8 +130,8 @@ export class MailTmInbox {
       return undefined;
     }
     const headers = { Authorization: `Bearer ${this.token}` };
-    const inboxResponse = await this.request('Mailbox inbox lookup', () =>
-      this.page.request.get(`${apiUrl}/messages`, { headers, timeout: 10_000 }));
+    const inboxResponse = await this.request('Mailbox inbox lookup', (timeout) =>
+      this.page.request.get(`${apiUrl}/messages`, { headers, timeout }), deadline);
     const inbox = await inboxResponse.json() as {
       'hydra:member': { id: string; subject: string }[];
     };
@@ -113,8 +139,8 @@ export class MailTmInbox {
     if (!verification) {
       return undefined;
     }
-    const messageResponse = await this.request('Mailbox message lookup', () =>
-      this.page.request.get(`${apiUrl}/messages/${verification.id}`, { headers, timeout: 10_000 }));
+    const messageResponse = await this.request('Mailbox message lookup', (timeout) =>
+      this.page.request.get(`${apiUrl}/messages/${verification.id}`, { headers, timeout }), deadline);
     const message = await messageResponse.json() as { html?: string[] };
     return message.html ?? [];
   }
@@ -126,7 +152,10 @@ export class MailTmInbox {
     const deadline = Date.now() + 180_000;
 
     while (Date.now() < deadline) {
-      const verificationHtml = await this.verificationEmail();
+      if (this.page.isClosed()) {
+        throw new Error(`The browser page was closed while waiting for the ${provider} verification email for ${this.address}.`);
+      }
+      const verificationHtml = await this.verificationEmail(deadline);
       if (verificationHtml) {
         const confirmUrl = await this.page.evaluate((html) => {
           const document = new DOMParser().parseFromString(html.join('\n'), 'text/html');
@@ -142,9 +171,9 @@ export class MailTmInbox {
         await cloudPage.getByText('Create New Organization', { exact: true }).waitFor({ timeout: 20_000 });
         return cloudPage;
       }
-      await this.page.waitForTimeout(3_000);
+      await delay(Math.max(0, Math.min(provider === 'mail.tm' ? 7_000 : 3_000, deadline - Date.now())));
     }
 
-    throw new Error(`The ${provider} verification email did not arrive for ${this.address} within 3 minutes.`);
+    throw this.verificationTimeout();
   }
 }

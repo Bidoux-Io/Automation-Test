@@ -39,12 +39,12 @@ deviceTest('Add, open, and delete a device', async ({ devices }) => {
   await deviceTest.step('Open the added device page', () => devices.open(displayName));
 });
 
-userTest('Invite and remove an administrator', async ({ users, inviteeEmail }) => {
-  await userTest.step('Invite an administrator and verify the assigned role', async () => {
-    await users.inviteAdministrator(inviteeEmail);
-    await expect(users.userRow(inviteeEmail)).toContainText('Administrator');
+userTest('Invite and remove a user with a random role', async ({ users, inviteeEmail }) => {
+  await userTest.step('Invite a user and verify the randomly selected role', async () => {
+    const selectedRole = await users.inviteUser(inviteeEmail);
+    await expect(users.userRow(inviteeEmail)).toContainText(selectedRole);
   });
-  await userTest.step('Remove the administrator and verify it is absent from Users', async () => {
+  await userTest.step('Remove the invited user and verify it is absent from Users', async () => {
     await users.remove(inviteeEmail);
     await expect(users.userRow(inviteeEmail)).toHaveCount(0);
   });

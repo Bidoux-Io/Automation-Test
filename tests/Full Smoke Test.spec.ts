@@ -49,11 +49,11 @@ test('Run full smoke test', async ({ verifiedAccount, devices }) => {
     });
   }
 
-  await test.step('Invite and remove an administrator', async () => {
+  await test.step('Invite and remove a user with a random role', async () => {
     const inviteEmail = 'yukemmodiprou-5959@yopmail.com';
     const users = new UsersPage(cloudPage);
     await test.step('Open the organization users page', () => users.open());
-    await test.step('Verify and invite the administrator', () => users.inviteAdministrator(inviteEmail));
-    await test.step('Remove the invited administrator', () => users.remove(inviteEmail));
+    await test.step('Select a random role and invite the user', () => users.inviteUser(inviteEmail));
+    await test.step('Remove the invited user', () => users.remove(inviteEmail));
   });
 });

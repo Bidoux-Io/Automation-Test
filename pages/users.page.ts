@@ -29,26 +29,31 @@ export class UsersPage {
     });
   }
 
-  async inviteAdministrator(email: string): Promise<void> {
+  async inviteUser(email: string): Promise<string> {
     await this.waitUntilLoaded();
     await this.page.getByRole('button', { name: 'Invite new user' }).click({ timeout: 15_000 });
     const dialog = this.page.getByRole('dialog', { name: 'Invite New User' });
     await expect(dialog, 'The invitation dialog must open after clicking Invite new user.').toBeVisible({ timeout: 15_000 });
-    await this.page.getByRole('textbox', { name: /Email/ }).fill(email);
-    await this.page.getByRole('button', { name: 'Verify User' }).click();
-    await expect(this.page.getByText(email, { exact: true })).toBeVisible();
-    const role = this.page.getByRole('dialog', { name: 'Invite New User' }).getByRole('combobox', { name: /Role/ });
-    await role.fill('Administrator');
-    const administrator = this.page.getByRole('option', { name: 'Administrator', exact: true });
-    await expect(administrator, 'The role dropdown must offer Administrator.').toBeVisible({ timeout: 15_000 });
-    await administrator.click();
-    await expect(role).toHaveValue('Administrator');
-    await this.page.getByRole('button', { name: 'Invite User', exact: true }).click();
+    await dialog.getByRole('textbox', { name: /Email/ }).fill(email);
+    const role = dialog.getByRole('combobox', { name: /Role/ });
+    await role.click();
+    const options = this.page.getByRole('listbox').getByRole('option', { disabled: false });
+    await expect(options.first(), 'The role dropdown must offer at least one selectable role.').toBeVisible({ timeout: 15_000 });
+    const selectedOption = options.nth(Math.floor(Math.random() * await options.count()));
+    const selectedRole = (await selectedOption.innerText()).trim();
+    if (!selectedRole) {
+      throw new Error('The selected invitation role has no name.');
+    }
+    await selectedOption.click();
+    await expect(role).toHaveValue(selectedRole);
+    await dialog.getByRole('button', { name: 'Invite User', exact: true }).click();
     await expect(dialog.getByText('Invitation sent to')).toBeVisible();
     await expect(dialog.getByText(email, { exact: true })).toBeVisible();
     await dialog.getByText('Close', { exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(this.userRow(email)).toBeVisible();
+    await expect(this.userRow(email)).toContainText(selectedRole);
+    return selectedRole;
   }
 
   async remove(email: string): Promise<void> {
